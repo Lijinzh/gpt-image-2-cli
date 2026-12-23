@@ -14,7 +14,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any, TypeVar
 
-from . import __version__
+from . import __version__, profiles
 from .client import GenerationRequestState, ImageClient
 from .config import ApiConfig, resolve_api_config
 from .errors import CliError, GenerationError, GenerationInterrupted
@@ -62,6 +62,7 @@ class _PendingGenerationInterrupt:
 
 
 def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--profile", help="Use one named profile for this command.")
     parser.add_argument(
         "--api-base",
         help="OpenAI-compatible API base. The key must come from GPT_IMAGE_API_KEY.",
@@ -69,7 +70,6 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--cc-switch-db",
         type=Path,
-        default=DEFAULT_CC_SWITCH_DB,
         help="CC-Switch database used when direct environment configuration is absent.",
     )
     parser.add_argument(
@@ -103,7 +103,6 @@ def _add_connection_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    default_model = os.getenv("GPT_IMAGE_MODEL", DEFAULT_MODEL)
     parser = argparse.ArgumentParser(
         prog="gpt-image",
         description="Generate and validate GPT-Image output through an OpenAI-compatible relay.",
@@ -115,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="Resolve credentials and check the relay model list."
     )
     _add_connection_arguments(doctor)
-    doctor.add_argument("--model", default=default_model)
+    doctor.add_argument("--model")
     doctor.add_argument("--json", action="store_true", help="Emit machine-readable JSON only.")
 
     generate = subparsers.add_parser("generate", help="Generate one or more images.")
@@ -123,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("prompt", nargs="?", help="Text-to-image prompt.")
     generate.add_argument("--prompt-file", type=Path, help="UTF-8 file containing the prompt.")
     generate.add_argument("-o", "--output", type=Path, required=True, help="Output image path.")
-    generate.add_argument("--model", default=default_model)
+    generate.add_argument("--model")
     generate.add_argument(
         "--size",
         default="auto",
@@ -162,6 +161,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit redacted JSON Lines progress events to stderr.",
     )
     generate.add_argument("--json", action="store_true", help="Emit machine-readable JSON only.")
+
+    profile = subparsers.add_parser("profile", help="Manage named providers and local pools.")
+    actions = profile.add_subparsers(dest="action", required=True)
+    for verb, help_text in (
+        ("add", "Configure a provider, optionally making it active."),
+        ("list", "List profiles without credentials."),
+        ("use", "Select the default provider."),
+        ("clear", "Return to environment and CC-Switch resolution."),
+        ("remove", "Delete an inactive profile."),
+    ):
+        action = actions.add_parser(verb, help=help_text)
+        action.add_argument("--json", action="store_true")
+        if verb in ("add", "use", "remove"):
+            action.add_argument("name")
+        if verb == "add":
+            action.add_argument("--api-base", dest="base", required=True)
+            action.add_argument("--model", default=DEFAULT_MODEL)
+            keys = action.add_mutually_exclusive_group(required=True)
+            keys.add_argument("--key-env", help="Name of a variable, never its value.")
+            keys.add_argument(
+                "--store-key", action="store_true", help="Prompt and protect with Windows DPAPI."
+            )
+            action.add_argument(
+                "--pool-script",
+                dest="script",
+                type=Path,
+                help="Trusted Node.js pool file with a /_health endpoint.",
+            )
+            action.add_argument("--pool-port", dest="port", type=int, default=13002)
+            action.add_argument("--activate", action="store_true")
+            action.add_argument("--replace", action="store_true")
 
     update = subparsers.add_parser(
         "update",
@@ -289,11 +319,22 @@ def _read_prompt(args: argparse.Namespace) -> str:
 
 
 def _client(args: argparse.Namespace) -> tuple[ApiConfig, ImageClient, ProxyConfig]:
-    config = resolve_api_config(
-        api_base=args.api_base,
-        cc_switch_db=args.cc_switch_db,
-        allow_http=args.allow_http,
+    selected = profiles.resolve(
+        args.profile,
+        override=args.api_base is not None or args.cc_switch_db is not None,
+        proxy=args.proxy is not None,
     )
+    if selected is not None:
+        config, default, direct = selected
+        args.model = args.model or default
+        args.no_proxy = args.no_proxy or direct
+    else:
+        args.model = args.model or os.getenv("GPT_IMAGE_MODEL", DEFAULT_MODEL)
+        config = resolve_api_config(
+            api_base=args.api_base,
+            cc_switch_db=args.cc_switch_db or DEFAULT_CC_SWITCH_DB,
+            allow_http=args.allow_http,
+        )
     proxy = resolve_proxy_config(
         config.images_endpoint,
         explicit_proxy=args.proxy,
@@ -519,6 +560,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "profile":
+            options = {
+                k: v for k, v in vars(args).items() if k not in ("command", "store_key", "json")
+            }
+            _emit(profiles.manage(**options), json_only=args.json)
+            return 0
         if args.command == "doctor":
             exit_code = _doctor(args)
             _emit_automatic_update_notice(args)

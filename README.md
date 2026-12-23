@@ -80,7 +80,7 @@ gpt-image generate "Star Wars 宇宙中的 16-bit 像素艺术场景：Luke Skyw
 管理，并安全替换整个隔离环境：
 
 ```powershell
-uv tool install "https://github.com/Lijinzh/gpt-image-2-cli/releases/download/v0.2.7/gpt_image_2_cli-0.2.7-py3-none-any.whl"
+uv tool install "https://github.com/Lijinzh/gpt-image-2-cli/releases/download/v0.3.0/gpt_image_2_cli-0.3.0-py3-none-any.whl"
 gpt-image --version
 ```
 
@@ -199,6 +199,56 @@ gpt-image generate "雨夜中的未来城市街道，电影感构图" `
 gpt-image generate --prompt-file .\prompt.txt `
   --size landscape -o .\artifacts\result.png
 ```
+
+## 保存和切换供应商
+
+从 0.3.0 起，可以将 API 地址、默认模型和密钥来源保存在安装目录之外。
+下面的地址是示例。请使用自己的可信服务地址，常规接口地址应包含 `/v1`。
+
+Windows 可使用当前用户的 DPAPI 加密存储。运行时按提示输入密钥，终端不会显示输入内容。
+
+```powershell
+gpt-image profile add studio --api-base https://images.example/v1 --model gpt-image-2 --store-key --activate
+gpt-image doctor --json
+```
+
+Windows、Linux 和 macOS 均可通过 `--key-env` 引用本机密钥管理器提供的环境变量。
+参数只填写变量名。第二个配置不会自动替换已启用的供应商。
+
+```sh
+gpt-image profile add work --api-base https://work.example/v1 --key-env WORK_IMAGE_KEY
+gpt-image profile list --json
+gpt-image doctor --profile work
+gpt-image profile use work
+gpt-image generate "纸艺天文台" --profile studio -o demo.png --dry-run
+```
+
+- `--profile` 仅作用于本次命令。否则使用已启用的配置。配置内的模型优先于
+  `GPT_IMAGE_MODEL`，仍可用 `--model` 单次覆盖。
+- 使用配置时不能临时改写 API 地址或 CC-Switch 数据库。凭据缺失、解密失败或连接池校验失败会直接报错。
+- `profile add` 加上 `--replace` 可重设同名配置，需重新提供密钥来源。
+  `profile clear` 取消默认配置并恢复环境变量和 CC-Switch 解析。
+  `profile remove work` 删除未启用的本地配置，不会撤销服务端的令牌。
+- 配置文件为 Windows 的 `%LOCALAPPDATA%\gpt-image-2-cli\profiles.json`、
+  macOS 的 `~/Library/Application Support/gpt-image-2-cli/profiles.json` 或
+  Linux 的 `$XDG_CONFIG_HOME/gpt-image-2-cli/profiles.json`（默认在 `~/.config` 下）。
+  不要提交、共享或在机器间复制配置文件。换机时用新的专用密钥重新创建配置。
+
+### 可选的本地连接池
+
+已有可单独使用的本地 API 时，直接将其回环地址作为 `--api-base`。
+需要 CLI 自动启动和验证连接池时，提供可信的 Node.js 脚本及实际 HTTPS 上游。
+
+```powershell
+gpt-image profile add pooled --api-base https://images.example/v1 --model gpt-image-2 --pool-script ./public-pool.cjs --pool-port 13002 --store-key --activate
+gpt-image doctor --json
+```
+
+连接池由用户提供，须只监听 IPv4 回环地址，并将 `/v1/` 请求通过 HTTPS 转发至指定主机。
+启动时 CLI 设置 `BENCH_PUBLIC_HOST`，不向子进程传递 API 密钥。脚本须自行监听配置的端口。
+`GET /_health` 必须返回 JSON 字段 `host`、`port`、`pid`。CLI 校验脚本摘要、进程、
+监听端口和上游主机，绕过系统代理访问回环接口。只应使用经过审查的脚本。
+即使执行 `--dry-run` 也会检查或启动池。更新脚本后需审查并重新配置。
 
 ## 不使用 CC-Switch
 

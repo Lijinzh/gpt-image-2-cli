@@ -231,7 +231,7 @@ class ImageClient:
                 try:
                     with httpx.Client(
                         timeout=timeout,
-                        follow_redirects=True,
+                        follow_redirects=self.config.source != "profile",
                         trust_env=self.trust_env,
                         proxy=self.proxy,
                     ) as client, progress_heartbeat(

@@ -12,7 +12,9 @@ artifacts/*
 !artifacts/.gitkeep
 *.request.json
 
-# Secrets must only come from environment variables or CC-Switch.
+# Local credentials and profiles must not be distributed.
+profiles.json
+*.dpapi
 .env
 .env.*
 !.env.example

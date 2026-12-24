@@ -1,0 +1,54 @@
+name: Sync Gitee
+
+on:
+  workflow_run:
+    workflows: ["Gitee mirror signal", "Release"]
+    types: [completed]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+# Every run reconciles current state, so overlapping triggers can coalesce.
+concurrency:
+  group: gitee-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.repository == 'Lijinzh/gpt-image-2-cli' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: gitee-mirror
+    steps:
+      # Never execute the triggering ref, restore its cache or consume its artifacts.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read published GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp 'repos/Lijinzh/gpt-image-2-cli/releases?per_page=100' \
+            > "$RUNNER_TEMP/releases.json"
+
+      - name: Fast-forward branches and copy tags
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: bash scripts/push_gitee.sh
+
+      - name: Reconcile and verify release assets
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: python3 -I scripts/mirror_gitee.py "$RUNNER_TEMP/releases.json"
+
+      - name: Verify anonymous Gitee updates
+        run: python3 -I scripts/verify_release_channels.py gitee

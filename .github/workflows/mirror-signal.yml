@@ -1,0 +1,16 @@
+name: Gitee mirror signal
+
+# Runs without credentials, including on non-default branches and tags.
+on:
+  push:
+  release:
+    types: [published, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    if: github.repository == 'Lijinzh/gpt-image-2-cli'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Request reconciliation from the default branch"

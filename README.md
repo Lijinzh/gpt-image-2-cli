@@ -355,10 +355,16 @@ uv run ruff check .
 uv build
 ```
 
-维护者发布 `vX.Y.Z` 标签后，Release 工作流会测试、构建通用 Python wheel、生成
-`latest.json`，再发布到 GitHub Release；配置 `GITEE_TOKEN` / `GITCODE_TOKEN` 后，还会
-同步相同资产到对应镜像并做匿名下载校验。镜像仓库尚未创建或没有配置 Token 时，GitHub
-Release 仍可独立发布，但相应镜像不会被宣称为已同步。
+维护者推送 `vX.Y.Z` 标签后，Release 工作流测试、构建并发布 wheel 和 `latest.json`。
+[Sync Gitee](https://github.com/Lijinzh/gpt-image-2-cli/actions/workflows/gitee.yml)
+在推送、正式发布或 Release 工作流成功后核对所有分支、标签及正式发行版，每日再检查一次。
+需要补同步时可在 Actions 中选择该工作流，使用 `main` 手动运行。
+
+同步只向前更新分支，保留已有标签和镜像独有的内容。发行包以 GitHub 公布的文件为准，
+先验证清单和摘要，再补传缺失的附件并匿名下载比对。遇到分叉、标签冲突或同名附件内容不同，
+请先核对两端差异。撤销或轮换授权时，只需在 Gitee 管理该仓库的专用令牌，并更新 GitHub
+的 `gitee-mirror` 环境密钥 `GITEE_TOKEN`。该环境只允许 `main` 分支使用。
+镜像任务失败时，GitHub 已发布的版本仍可用。
 
 ## 开源与贡献
 
